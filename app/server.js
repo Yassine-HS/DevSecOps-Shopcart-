@@ -174,3 +174,4 @@ waitForDb()
     console.error('startup failed', e);
     process.exit(1);
   });
+const TEST_SECRET = 'gate-test-value-2026';
