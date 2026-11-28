@@ -1,32 +1,34 @@
-apiVersion: kyverno.io/v1
-kind: ClusterPolicy
+apiVersion: policies.kyverno.io/v1
+kind: ValidatingPolicy
 metadata:
   name: require-hardened-app-pods
+  annotations:
+    policies.kyverno.io/title: Require hardened app pods
+    policies.kyverno.io/category: Pod Security
+    policies.kyverno.io/severity: high
+    policies.kyverno.io/description: >-
+      Pods labeled app=app in the shopcart namespace must run as non-root,
+      disallow privilege escalation, use a read-only root filesystem, and drop all capabilities.
 spec:
-  validationFailureAction: Enforce
-  background: false
-  rules:
-    - name: require-hardening
-      match:
-        any:
-          - resources:
-              kinds:
-                - Pod
-              namespaces:
-                - shopcart
-              selector:
-                matchLabels:
-                  app: app
-      validate:
-        message: "App pods must run as non-root, disallow privilege escalation, use a read-only root filesystem, and drop all capabilities."
-        pattern:
-          spec:
-            securityContext:
-              runAsNonRoot: true
-            containers:
-              - securityContext:
-                  allowPrivilegeEscalation: false
-                  readOnlyRootFilesystem: true
-                  capabilities:
-                    drop:
-                      - ALL
+  validationActions: [Deny]
+  matchConstraints:
+    resourceRules:
+      - apiGroups: [""]
+        apiVersions: ["v1"]
+        operations: ["CREATE"]
+        resources: ["pods"]
+  matchConditions:
+    - name: shopcart-app-pods
+      expression: >-
+        object.metadata.?namespace.orValue('') == 'shopcart' &&
+        object.metadata.?labels.?app.orValue('') == 'app'
+  validations:
+    - expression: >-
+        object.spec.?securityContext.?runAsNonRoot.orValue(false) == true
+      message: "Pod securityContext.runAsNonRoot must be true."
+    - expression: >-
+        object.spec.containers.all(c,
+          c.?securityContext.?allowPrivilegeEscalation.orValue(true) == false &&
+          c.?securityContext.?readOnlyRootFilesystem.orValue(false) == true &&
+          c.?securityContext.?capabilities.?drop.orValue([]).exists(d, d == 'ALL'))
+      message: "Every container must set allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, and drop ALL capabilities."
