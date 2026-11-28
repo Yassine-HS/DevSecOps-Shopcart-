@@ -8,6 +8,10 @@ id = "shopcart-quoted-secret"
 description = "Secret or password assigned to a quoted literal"
 regex = '''(?i)(secret|password|passwd)\w*\s*[:=]\s*['"][^'"\s]{6,}['"]'''
 tags = ["secret", "generic"]
+[rules.allowlist]
+description = "Approved placeholders and environment references"
+regexTarget = "match"
+regexes = ['''REDACTED_''', '''\$\{''', '''process\.env''']
 
 [[rules]]
 id = "shopcart-unquoted-secret"
@@ -15,4 +19,6 @@ description = "Secret or password assigned to an unquoted YAML or env value"
 regex = '''(?im)(secret|password|passwd)\w*\s*:\s*[a-z0-9_\-]{6,}\s*$'''
 tags = ["secret", "generic"]
 [rules.allowlist]
-regexes = ['''\$\{''', '''process\.env''']
+description = "Approved placeholders and environment references"
+regexTarget = "match"
+regexes = ['''REDACTED_''', '''\$\{''', '''process\.env''']
