@@ -173,4 +173,4 @@ waitForDb()
   .catch((e) => {
     console.error('startup failed', e);
     process.exit(1);
-  });
+  });const TEST_SECRET = 'REDACTED_TEST_SECRET';
