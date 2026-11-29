@@ -2,9 +2,63 @@ const express = require('express');
 const { Pool } = require('pg');
 const jwt = require('jsonwebtoken');
 const bcrypt = require('bcryptjs');
+const crypto = require('crypto');
 
 const app = express();
+
+// JSON logging. Only the fields passed in are written, never req.body,
+// headers, passwords, or tokens.
+function log(level, event, fields = {}) {
+  process.stdout.write(JSON.stringify({ ts: new Date().toISOString(), level, event, ...fields }) + '\n');
+}
+
+// Correlation ID and request log. Registered before express.json so that
+// malformed requests are logged too.
+app.use((req, res, next) => {
+  const incoming = req.get('x-request-id');
+  req.id = incoming && /^[A-Za-z0-9-]{8,64}$/.test(incoming) ? incoming : crypto.randomUUID();
+  res.set('X-Request-Id', req.id);
+  const start = Date.now();
+  res.on('finish', () => {
+    log('info', 'request', {
+      requestId: req.id,
+      method: req.method,
+      path: req.path,
+      status: res.statusCode,
+      ms: Date.now() - start,
+      userId: req.user ? req.user.id : undefined,
+    });
+  });
+  next();
+});
+
 app.use(express.json());
+
+// Detection only. The parameterized query already stops the injection;
+// this records the attempt so it can be seen and responded to.
+const SQLI_RULES = [
+  ['quote', /'/],
+  ['comment', /--|\/\*/],
+  ['boolean_tautology', /\bor\b\s*\d+\s*=\s*\d+/i],
+  ['union_select', /\bunion\b.*\bselect\b/i],
+  ['stacked_query', /;/],
+];
+
+app.use((req, res, next) => {
+  if (req.path === '/api/products' && typeof req.query.q === 'string') {
+    const hits = SQLI_RULES.filter(([, re]) => re.test(req.query.q)).map(([name]) => name);
+    if (hits.length) {
+      log('warn', 'sqli_suspected', {
+        requestId: req.id,
+        ip: req.ip,
+        route: '/api/products',
+        rules: hits,
+        input: req.query.q.slice(0, 100).replace(/[\x00-\x1f]/g, '?'),
+      });
+    }
+  }
+  next();
+});
 
 const pool = new Pool({ connectionString: process.env.DATABASE_URL });
 
@@ -59,6 +113,8 @@ app.post('/api/login', async (req, res) => {
     const r = await pool.query('SELECT * FROM users WHERE email = $1', [email]);
     const user = r.rows[0];
     if (!user || !(await bcrypt.compare(password || '', user.password_hash))) {
+      // Logs no email, so a failed attempt can't leak a username into the logs
+      log('warn', 'auth_failed', { requestId: req.id, ip: req.ip, route: '/api/login' });
       return res.status(401).json({ error: 'bad credentials' });
     }
     const token = jwt.sign({ id: user.id, email: user.email, role: user.role }, JWT_SECRET, {
